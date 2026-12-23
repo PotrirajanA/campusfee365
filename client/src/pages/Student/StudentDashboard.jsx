@@ -276,45 +276,56 @@ function StudentDashboard({ user, onLogout }) {
 
   return (
     <div className="admin-layout">
-      <aside className="admin-sidebar">
-        <div className="admin-brand">
-          <div className="admin-brand-logo">SC</div>
-          <div>
-            <h2>Smart Campus 365</h2>
-            <span>Student Portal</span>
+      <header className="topbar-nav">
+        <div className="topbar-inner">
+          <div className="topbar-brand">
+            <div className="topbar-logo">SC</div>
+            <span className="topbar-title">Smart Campus 365</span>
+          </div>
+
+          <div className="topbar-user">
+            <div className="topbar-user-info">
+              <div className="topbar-user-name">{user?.name}</div>
+              <div className="topbar-user-id">{user?.userId}</div>
+            </div>
+            <span className="role-pill">Student</span>
+            <span className="topbar-divider" />
+            <button type="button" className="signout-btn" onClick={onLogout}>
+              Sign out
+            </button>
           </div>
         </div>
+      </header>
 
-        <nav className="admin-nav">
-          <button
-            type="button"
-            className={`admin-nav-btn ${activeTab === 'personal' ? 'active' : ''}`}
-            onClick={() => setActiveTab('personal')}
-          >
-            Personal Details
-          </button>
-          <button
-            type="button"
-            className={`admin-nav-btn ${activeTab === 'fees' ? 'active' : ''}`}
-            onClick={() => setActiveTab('fees')}
-          >
-            Fee Details
-          </button>
-        </nav>
+      <div className="page-header-band">
+        <div className="page-header-inner">
+          <h1 className="page-heading">Student Portal</h1>
+          <p className="page-subheading">
+            View your personal details, fee breakdown, and payment history.
+          </p>
 
-        <button type="button" className="admin-logout-btn" onClick={onLogout}>
-          Logout
-        </button>
-      </aside>
+          <nav className="underline-tabs">
+            <button
+              type="button"
+              className={`underline-tab-btn ${activeTab === 'personal' ? 'active' : ''}`}
+              onClick={() => setActiveTab('personal')}
+            >
+              Personal Details
+            </button>
+            <button
+              type="button"
+              className={`underline-tab-btn ${activeTab === 'fees' ? 'active' : ''}`}
+              onClick={() => setActiveTab('fees')}
+            >
+              Fee Details
+            </button>
+          </nav>
+        </div>
+      </div>
 
       <main className="admin-main">
         <div className="admin-topbar">
-          <div>
-            <h1>{activeTab === 'personal' ? 'Personal Details' : 'Fee Details'}</h1>
-            <p>
-              Welcome, {user?.name} ({user?.userId})
-            </p>
-          </div>
+          <h1>{activeTab === 'personal' ? 'Personal Details' : 'Fee Details'}</h1>
         </div>
 
         {activeTab === 'personal' && (

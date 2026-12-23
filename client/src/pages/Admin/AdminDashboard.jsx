@@ -72,7 +72,7 @@ function previewStaffId(role, existingStaff, staffRoles) {
 }
 
 function AdminDashboard({ user, onLogout }) {
-  const [activeTab, setActiveTab] = useState('students');
+  const [activeTab, setActiveTab] = useState('summary');
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
 
@@ -541,6 +541,7 @@ function AdminDashboard({ user, onLogout }) {
   return (
     <div className="admin-layout">
       <Sidebar
+        user={user}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         studentCount={students.length}
@@ -551,10 +552,7 @@ function AdminDashboard({ user, onLogout }) {
 
       <main className="admin-main">
         <div className="admin-topbar">
-          <div>
-            <h1>{tabTitle}</h1>
-            <p>Logged in as {user?.userId}</p>
-          </div>
+          <h1>{tabTitle}</h1>
           <button type="button" className="admin-btn-secondary" onClick={fetchAllData}>
             Refresh from DB
           </button>

@@ -16,7 +16,7 @@ const TABS = [
 ];
 
 function AccountsDashboard({ user, onLogout }) {
-  const [activeTab, setActiveTab] = useState('tuition');
+  const [activeTab, setActiveTab] = useState('summary');
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState('');
 
@@ -225,41 +225,52 @@ function AccountsDashboard({ user, onLogout }) {
 
   return (
     <div className="admin-layout">
-      <aside className="admin-sidebar">
-        <div className="admin-brand">
-          <div className="admin-brand-logo">SC</div>
-          <div>
-            <h2>Smart Campus 365</h2>
-            <span>Accounts Panel</span>
+      <header className="topbar-nav">
+        <div className="topbar-inner">
+          <div className="topbar-brand">
+            <div className="topbar-logo">SC</div>
+            <span className="topbar-title">Smart Campus 365</span>
+          </div>
+
+          <div className="topbar-user">
+            <div className="topbar-user-info">
+              <div className="topbar-user-name">{user?.name || 'Accounts Staff'}</div>
+              <div className="topbar-user-id">{user?.userId}</div>
+            </div>
+            <span className="role-pill">{user?.roleLabel || 'Accounts Staff'}</span>
+            <span className="topbar-divider" />
+            <button type="button" className="signout-btn" onClick={onLogout}>
+              Sign out
+            </button>
           </div>
         </div>
+      </header>
 
-        <nav className="admin-nav">
-          {TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              className={`admin-nav-btn ${activeTab === tab.key ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
+      <div className="page-header-band">
+        <div className="page-header-inner">
+          <h1 className="page-heading">Accounts &amp; Fee Settings</h1>
+          <p className="page-subheading">
+            Manage fee summaries, tuition, exam, hostel, and bus fee structures.
+          </p>
 
-        <button type="button" className="admin-logout-btn" onClick={onLogout}>
-          Logout
-        </button>
-      </aside>
+          <nav className="underline-tabs">
+            {TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`underline-tab-btn ${activeTab === tab.key ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+      </div>
 
       <main className="admin-main">
         <div className="admin-topbar">
-          <div>
-            <h1>{currentTabLabel}</h1>
-            <p>
-              Logged in as {user?.name} ({user?.userId})
-            </p>
-          </div>
+          <h1>{currentTabLabel}</h1>
           <button type="button" className="admin-btn-secondary" onClick={fetchAllData}>
             Refresh from DB
           </button>
