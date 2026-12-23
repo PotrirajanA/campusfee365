@@ -4,8 +4,10 @@ import ExamFee from './examFee.model.js';
 import HostelFee from './hostelFee.model.js';
 import BusFee from './busFee.model.js';
 import StudentFee from './studentFee.model.js';
+import FeeSummary from './feeSummary.model.js';
 import Payment from './payment.model.js';
 import { syncStudentFee } from './studentFee.service.js';
+import { refreshFeeSummaries } from './feeSummary.service.js';
 import Department from '../departments/department.model.js';
 import StudyYear from '../dropdowns/studyYear.model.js';
 
@@ -261,6 +263,138 @@ registerDeptYearRoutes('tuition', TuitionFee, 'Tuition Fee');
 registerDeptYearRoutes('exam', ExamFee, 'Exam Fee');
 registerCommonFeeRoutes('hostel', HostelFee, 'Hostel Fee', 'Common Hostel Fee');
 registerCommonFeeRoutes('bus', BusFee, 'Bus Fee', 'Common College Bus Fee');
+
+// GET /api/fees/summary?department=MCA&year=1st%20Year - read from fee_summaries collection
+router.get('/summary', async (req, res) => {
+  try {
+    const { department, year } = req.query;
+    const emptyResponse = {
+      totalStudents: 0,
+      totalFee: 0,
+      totalPaid: 0,
+      totalPending: 0,
+      paidCount: 0,
+      partialCount: 0,
+      pendingCount: 0,
+    };
+
+    // Ensure fee_summaries table is populated & fresh
+    await refreshFeeSummaries();
+
+    let key = 'overall';
+    if (department && year) {
+      const [deptDoc, yearDoc] = await Promise.all([
+        Department.findOne({ code: String(department).trim().toUpperCase() }),
+        StudyYear.findOne({ value: String(year).trim() }),
+      ]);
+      if (!deptDoc || !yearDoc) return res.json(emptyResponse);
+      key = `dy:${deptDoc._id}:${yearDoc._id}`;
+    } else if (department) {
+      const deptDoc = await Department.findOne({ code: String(department).trim().toUpperCase() });
+      if (!deptDoc) return res.json(emptyResponse);
+      key = `dept:${deptDoc._id}`;
+    } else if (year) {
+      const yearDoc = await StudyYear.findOne({ value: String(year).trim() });
+      if (!yearDoc) return res.json(emptyResponse);
+      const docs = await FeeSummary.find({ scope: 'dept_year', year: yearDoc._id });
+      const totals = docs.reduce(
+        (acc, d) => ({
+          totalStudents: acc.totalStudents + d.totalStudents,
+          totalFee: acc.totalFee + d.totalFee,
+          totalPaid: acc.totalPaid + d.totalPaid,
+          totalPending: acc.totalPending + d.totalPending,
+          paidCount: acc.paidCount + d.paidCount,
+          partialCount: acc.partialCount + d.partialCount,
+          pendingCount: acc.pendingCount + d.pendingCount,
+        }),
+        { ...emptyResponse }
+      );
+      return res.json(totals);
+    }
+
+    const summary = await FeeSummary.findOne({ key });
+    if (!summary) return res.json(emptyResponse);
+
+    res.json({
+      totalStudents: summary.totalStudents,
+      totalFee: summary.totalFee,
+      totalPaid: summary.totalPaid,
+      totalPending: summary.totalPending,
+      paidCount: summary.paidCount,
+      partialCount: summary.partialCount,
+      pendingCount: summary.pendingCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to compute fee summary', error: error.message });
+  }
+});
+
+// GET /api/fees/category-summary?department=MCA&year=1st%20Year - separated category totals & student strength
+router.get('/category-summary', async (req, res) => {
+  try {
+    const { department, year } = req.query;
+    const match = {};
+
+    if (department) {
+      const deptDoc = await Department.findOne({ code: String(department).trim().toUpperCase() });
+      if (!deptDoc) {
+        return res.json({
+          tuition: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+          exam: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+          hostel: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+          bus: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+        });
+      }
+      match.department = deptDoc._id;
+    }
+
+    if (year) {
+      const yearDoc = await StudyYear.findOne({ value: String(year).trim() });
+      if (!yearDoc) {
+        return res.json({
+          tuition: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+          exam: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+          hostel: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+          bus: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+        });
+      }
+      match.year = yearDoc._id;
+    }
+
+    const fees = await StudentFee.find(match);
+    const categories = {
+      tuition: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+      exam: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+      hostel: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+      bus: { studentCount: 0, totalFee: 0, totalPaid: 0, totalPending: 0 },
+    };
+
+    const keyMap = [
+      { feeKey: 'examFee', catKey: 'exam' },
+      { feeKey: 'tuitionFee', catKey: 'tuition' },
+      { feeKey: 'hostelFee', catKey: 'hostel' },
+      { feeKey: 'busFee', catKey: 'bus' },
+    ];
+
+    for (const fee of fees) {
+      let remaining = Number(fee.paidAmount || 0);
+      for (const { feeKey, catKey } of keyMap) {
+        const due = Number(fee[feeKey] || 0);
+        if (due <= 0) continue;
+        const paid = Math.min(remaining, due);
+        remaining -= paid;
+        categories[catKey].studentCount += 1;
+        categories[catKey].totalFee += due;
+        categories[catKey].totalPaid += paid;
+        categories[catKey].totalPending += Math.max(due - paid, 0);
+      }
+    }
+
+    res.json(categories);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to compute category summary', error: error.message });
+  }
+});
 
 // GET /api/fees/student/:studentId - sync & return applicable fees for a student
 router.get('/student/:studentId', async (req, res) => {

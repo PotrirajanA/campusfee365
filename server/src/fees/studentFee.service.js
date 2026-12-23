@@ -5,6 +5,7 @@ import HostelFee from './hostelFee.model.js';
 import BusFee from './busFee.model.js';
 import StudentFee from './studentFee.model.js';
 import Payment from './payment.model.js';
+import { refreshFeeSummaries } from './feeSummary.service.js';
 
 export async function syncStudentFee(studentId) {
   const student = await Student.findById(studentId)
@@ -84,6 +85,8 @@ export async function syncStudentFee(studentId) {
     },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
+
+  await refreshFeeSummaries();
 
   return feeRecord;
 }

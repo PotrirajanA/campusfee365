@@ -19,6 +19,13 @@ function Sidebar({
       <nav className="admin-nav">
         <button
           type="button"
+          className={`admin-nav-btn ${activeTab === 'summary' ? 'active' : ''}`}
+          onClick={() => onSelectTab('summary')}
+        >
+          Fee Summary
+        </button>
+        <button
+          type="button"
           className={`admin-nav-btn ${activeTab === 'students' ? 'active' : ''}`}
           onClick={() => onSelectTab('students')}
         >

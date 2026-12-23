@@ -8,6 +8,7 @@ import StaffFilters from '../../components/staff/StaffFilters';
 import StaffTable from '../../components/staff/StaffTable';
 import CourseForm from '../../components/courses/CourseForm';
 import CourseTable from '../../components/courses/CourseTable';
+import FeeSummaryCards from '../../components/fees/FeeSummaryCards';
 import Toast from '../../components/common/Toast';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { API_BASE_URL, getAuthHeaders } from '../../services/api';
@@ -531,6 +532,7 @@ function AdminDashboard({ user, onLogout }) {
   });
 
   const tabTitle = {
+    summary: 'Fee Summary',
     students: 'Manage Students',
     staff: 'Manage Staff',
     courses: 'Manage Courses',
@@ -576,6 +578,13 @@ function AdminDashboard({ user, onLogout }) {
           <div className="admin-card empty-state">Loading data from database...</div>
         ) : (
           <>
+            {activeTab === 'summary' && (
+              <FeeSummaryCards
+                departments={departments}
+                studyYears={dropdowns.studyYear}
+              />
+            )}
+
             {activeTab === 'students' && (
               <>
                 <StudentForm

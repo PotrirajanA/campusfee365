@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import DeptYearFeeSection from '../../components/fees/DeptYearFeeSection';
 import CommonFeeSection from '../../components/fees/CommonFeeSection';
+import FeeSummaryCards from '../../components/fees/FeeSummaryCards';
 import Toast from '../../components/common/Toast';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { API_BASE_URL, getAuthHeaders } from '../../services/api';
 import '../Admin/AdminDashboard.css';
 
 const TABS = [
+  { key: 'summary', label: 'Fee Summary' },
   { key: 'tuition', label: 'Tuition Fees' },
   { key: 'exam', label: 'Exam Fees' },
   { key: 'hostel', label: 'Hostel Fees' },
@@ -281,6 +283,9 @@ function AccountsDashboard({ user, onLogout }) {
           <div className="admin-card empty-state">Loading data from database...</div>
         ) : (
           <>
+            {activeTab === 'summary' && (
+              <FeeSummaryCards departments={departments} studyYears={studyYears} />
+            )}
             {activeTab === 'tuition' && (
               <DeptYearFeeSection
                 title="Tuition Fee"
