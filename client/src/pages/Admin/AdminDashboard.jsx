@@ -6,11 +6,12 @@ import StudentTable from '../../components/students/StudentTable';
 import StaffForm from '../../components/staff/StaffForm';
 import StaffFilters from '../../components/staff/StaffFilters';
 import StaffTable from '../../components/staff/StaffTable';
+import CourseForm from '../../components/courses/CourseForm';
+import CourseTable from '../../components/courses/CourseTable';
 import Toast from '../../components/common/Toast';
 import ConfirmModal from '../../components/common/ConfirmModal';
+import { API_BASE_URL, getAuthHeaders } from '../../services/api';
 import './AdminDashboard.css';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
 
 const EMPTY_STUDENT_FORM = {
   name: '',
@@ -99,6 +100,8 @@ function AdminDashboard({ user, onLogout }) {
     phone: '',
   });
   const [editingStaffId, setEditingStaffId] = useState(null);
+  const [courseForm, setCourseForm] = useState({ name: '', code: '', durationYears: '' });
+  const [editingCourseId, setEditingCourseId] = useState(null);
   const [toast, setToast] = useState({ message: '', type: 'success' });
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
@@ -121,11 +124,12 @@ function AdminDashboard({ user, onLogout }) {
     setLoading(true);
     setApiError('');
     try {
+      const headers = getAuthHeaders();
       const [deptRes, dropRes, studentRes, staffRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/departments`),
-        fetch(`${API_BASE_URL}/dropdowns`),
-        fetch(`${API_BASE_URL}/students`),
-        fetch(`${API_BASE_URL}/staff`),
+        fetch(`${API_BASE_URL}/departments`, { headers }),
+        fetch(`${API_BASE_URL}/dropdowns`, { headers }),
+        fetch(`${API_BASE_URL}/students`, { headers }),
+        fetch(`${API_BASE_URL}/staff`, { headers }),
       ]);
 
       if (!deptRes.ok || !dropRes.ok || !studentRes.ok || !staffRes.ok) {
@@ -223,7 +227,7 @@ function AdminDashboard({ user, onLogout }) {
         isEdit ? `${API_BASE_URL}/students/${editingStudentId}` : `${API_BASE_URL}/students`,
         {
           method: isEdit ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload),
         }
       );
@@ -307,7 +311,7 @@ function AdminDashboard({ user, onLogout }) {
         isEdit ? `${API_BASE_URL}/staff/${editingStaffId}` : `${API_BASE_URL}/staff`,
         {
           method: isEdit ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             name: staffForm.name.trim().toUpperCase(),
             role: staffForm.role,
@@ -377,15 +381,84 @@ function AdminDashboard({ user, onLogout }) {
     });
   };
 
+  const handleSubmitCourse = async (event) => {
+    event.preventDefault();
+    setApiError('');
+    try {
+      const isEdit = editingCourseId !== null;
+      const response = await fetch(
+        isEdit
+          ? `${API_BASE_URL}/departments/${editingCourseId}`
+          : `${API_BASE_URL}/departments`,
+        {
+          method: isEdit ? 'PUT' : 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            name: courseForm.name.trim(),
+            code: courseForm.code.trim().toUpperCase(),
+            durationYears: Number(courseForm.durationYears),
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to save course');
+      }
+      if (isEdit) {
+        setDepartments((prev) => prev.map((d) => (d._id === data._id ? data : d)));
+        setEditingCourseId(null);
+        showToast('Course updated successfully');
+      } else {
+        setDepartments((prev) => [...prev, data].sort((a, b) => a.code.localeCompare(b.code)));
+        showToast('Course added successfully');
+      }
+      setCourseForm({ name: '', code: '', durationYears: '' });
+    } catch (error) {
+      setApiError(error.message);
+      showToast(error.message, 'error');
+    }
+  };
+
+  const handleEditCourse = (course) => {
+    setEditingCourseId(course._id);
+    setCourseForm({
+      name: course.name || '',
+      code: course.code || '',
+      durationYears: String(course.durationYears || ''),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelCourseEdit = () => {
+    setEditingCourseId(null);
+    setCourseForm({ name: '', code: '', durationYears: '' });
+  };
+
+  const handleDeleteCourse = (id) => {
+    const target = departments.find((d) => d._id === id);
+    setConfirmState({
+      isOpen: true,
+      type: 'course',
+      id,
+      label: target ? `${target.code} — ${target.name}` : 'this course',
+    });
+  };
+
   const handleConfirmDelete = async () => {
     const { type, id } = confirmState;
     setConfirmState({ isOpen: false, type: '', id: null, label: '' });
     setApiError('');
 
     try {
-      const endpoint = type === 'student' ? 'students' : 'staff';
+      const endpointMap = {
+        student: 'students',
+        staff: 'staff',
+        course: 'departments',
+      };
+      const endpoint = endpointMap[type];
       const response = await fetch(`${API_BASE_URL}/${endpoint}/${id}`, {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       if (!response.ok) {
         const data = await response.json();
@@ -396,10 +469,14 @@ function AdminDashboard({ user, onLogout }) {
         setStudents((prev) => prev.filter((item) => item._id !== id));
         if (editingStudentId === id) handleCancelEdit();
         showToast('Student deleted successfully');
-      } else {
+      } else if (type === 'staff') {
         setStaffList((prev) => prev.filter((item) => item._id !== id));
         if (editingStaffId === id) handleCancelStaffEdit();
         showToast('Staff deleted successfully');
+      } else {
+        setDepartments((prev) => prev.filter((item) => item._id !== id));
+        if (editingCourseId === id) handleCancelCourseEdit();
+        showToast('Course deleted successfully');
       }
     } catch (error) {
       setApiError(error.message);
@@ -453,7 +530,11 @@ function AdminDashboard({ user, onLogout }) {
     return matchesSearch && matchesRole && matchesJoinYear;
   });
 
-  const tabTitle = activeTab === 'students' ? 'Manage Students' : 'Manage Staff';
+  const tabTitle = {
+    students: 'Manage Students',
+    staff: 'Manage Staff',
+    courses: 'Manage Courses',
+  }[activeTab];
 
   return (
     <div className="admin-layout">
@@ -462,6 +543,7 @@ function AdminDashboard({ user, onLogout }) {
         onSelectTab={setActiveTab}
         studentCount={students.length}
         staffCount={staffList.length}
+        courseCount={departments.length}
         onLogout={onLogout}
       />
 
@@ -551,6 +633,26 @@ function AdminDashboard({ user, onLogout }) {
                     totalCount={staffList.length}
                     onEdit={handleEditStaff}
                     onDelete={handleDeleteStaff}
+                  />
+                </section>
+              </>
+            )}
+            {activeTab === 'courses' && (
+              <>
+                <CourseForm
+                  form={courseForm}
+                  isEditing={editingCourseId !== null}
+                  onChange={(patch) => setCourseForm((prev) => ({ ...prev, ...patch }))}
+                  onSubmit={handleSubmitCourse}
+                  onCancel={handleCancelCourseEdit}
+                />
+
+                <section className="admin-card">
+                  <h3>Course List ({departments.length})</h3>
+                  <CourseTable
+                    courses={departments}
+                    onEdit={handleEditCourse}
+                    onDelete={handleDeleteCourse}
                   />
                 </section>
               </>

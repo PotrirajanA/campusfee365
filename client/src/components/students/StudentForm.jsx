@@ -10,6 +10,12 @@ function StudentForm({
   onSubmit,
   onCancel,
 }) {
+  const selectedDept = departments.find((d) => d.code === form.department);
+  const maxYears = selectedDept?.durationYears || dropdowns.studyYear.length;
+  const availableYears = form.department
+    ? dropdowns.studyYear.slice(0, maxYears)
+    : dropdowns.studyYear;
+
   return (
     <section className="admin-card">
       <h3>{isEditing ? 'Edit Student' : 'Add Student'}</h3>
@@ -60,7 +66,7 @@ function StudentForm({
             required
           >
             <option value="">Select Year</option>
-            {dropdowns.studyYear.map((opt) => (
+            {availableYears.map((opt) => (
               <option key={opt._id} value={opt.value}>
                 {opt.label}
               </option>

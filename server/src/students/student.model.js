@@ -71,4 +71,7 @@ const studentSchema = new Schema(
   { timestamps: true }
 );
 
+// Compound index for fast department & year wise queries via FK
+studentSchema.index({ department: 1, year: 1 });
+
 export default mongoose.model('Student', studentSchema);

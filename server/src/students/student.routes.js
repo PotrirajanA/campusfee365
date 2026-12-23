@@ -5,6 +5,8 @@ import JoiningYear from '../dropdowns/joiningYear.model.js';
 import StudyYear from '../dropdowns/studyYear.model.js';
 import ResidenceType from '../dropdowns/residenceType.model.js';
 import BusType from '../dropdowns/busType.model.js';
+import StudentFee from '../fees/studentFee.model.js';
+import { syncStudentFee } from '../fees/studentFee.service.js';
 import { hashPassword } from '../utils/password.js';
 
 const router = Router();
@@ -112,6 +114,7 @@ router.post('/', async (req, res) => {
       busType: busDoc ? busDoc._id : null,
     });
 
+    await syncStudentFee(created._id);
     const populated = await Student.findById(created._id).populate(POPULATE_FIELDS);
     res.status(201).json(formatStudent(populated));
   } catch (error) {
@@ -163,6 +166,7 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ message: 'Student not found' });
     }
 
+    await syncStudentFee(updated._id);
     res.json(formatStudent(updated));
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -176,6 +180,7 @@ router.delete('/:id', async (req, res) => {
     if (!deleted) {
       return res.status(404).json({ message: 'Student not found' });
     }
+    await StudentFee.findOneAndDelete({ student: req.params.id });
     res.json({ message: 'Student deleted', id: req.params.id });
   } catch (error) {
     res.status(400).json({ message: error.message });

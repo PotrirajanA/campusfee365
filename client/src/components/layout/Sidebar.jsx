@@ -1,4 +1,11 @@
-function Sidebar({ activeTab, onSelectTab, studentCount, staffCount, onLogout }) {
+function Sidebar({
+  activeTab,
+  onSelectTab,
+  studentCount,
+  staffCount,
+  courseCount,
+  onLogout,
+}) {
   return (
     <aside className="admin-sidebar">
       <div className="admin-brand">
@@ -23,6 +30,13 @@ function Sidebar({ activeTab, onSelectTab, studentCount, staffCount, onLogout })
           onClick={() => onSelectTab('staff')}
         >
           Staff ({staffCount})
+        </button>
+        <button
+          type="button"
+          className={`admin-nav-btn ${activeTab === 'courses' ? 'active' : ''}`}
+          onClick={() => onSelectTab('courses')}
+        >
+          Courses ({courseCount})
         </button>
       </nav>
 

@@ -14,6 +14,13 @@ const departmentSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
+    durationYears: {
+      type: Number,
+      required: true,
+      default: 3,
+      min: 1,
+      max: 6,
+    },
   },
   { timestamps: true }
 );

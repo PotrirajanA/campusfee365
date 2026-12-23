@@ -2,6 +2,7 @@ import { Router } from 'express';
 import Staff from '../staff/staff.model.js';
 import Student from '../students/student.model.js';
 import { verifyPassword } from '../utils/password.js';
+import { signToken } from '../utils/jwt.js';
 
 const router = Router();
 
@@ -30,12 +31,16 @@ router.post('/login', async (req, res) => {
       (lowerInput === DEFAULT_ADMIN.userId || lowerInput === DEFAULT_ADMIN.email) &&
       password === DEFAULT_ADMIN.password
     ) {
-      return res.json({
+      const userPayload = {
         userId: 'admin',
         name: 'SYSTEM ADMIN',
         email: DEFAULT_ADMIN.email,
         role: 'ADMIN',
         userType: 'admin',
+      };
+      return res.json({
+        ...userPayload,
+        token: signToken({ sub: 'admin', userId: 'admin', role: 'ADMIN', userType: 'admin' }),
       });
     }
 
@@ -61,6 +66,12 @@ router.post('/login', async (req, res) => {
         role: roleValue,
         roleLabel: staff.role?.label || roleValue,
         userType: 'staff',
+        token: signToken({
+          sub: String(staff._id),
+          userId: staff.staffId,
+          role: roleValue,
+          userType: 'staff',
+        }),
       });
     }
 
@@ -70,7 +81,10 @@ router.post('/login', async (req, res) => {
     })
       .select('+password')
       .populate('department', 'code name')
-      .populate('year', 'label value');
+      .populate('joiningYear', 'label value')
+      .populate('year', 'label value')
+      .populate('residenceType', 'label value')
+      .populate('busType', 'label value');
 
     if (student) {
       const valid = verifyPassword(password, student.password);
@@ -83,10 +97,21 @@ router.post('/login', async (req, res) => {
         username: student.username,
         name: student.name,
         email: student.email,
+        phone: student.phone,
         department: student.department?.code || '',
+        departmentName: student.department?.name || '',
+        joiningYear: student.joiningYear?.value || '',
         year: student.year?.value || '',
+        residenceType: student.residenceType?.value || '',
+        busType: student.busType?.value || '',
         role: 'STUDENT',
         userType: 'student',
+        token: signToken({
+          sub: String(student._id),
+          userId: student.rollNo,
+          role: 'STUDENT',
+          userType: 'student',
+        }),
       });
     }
 

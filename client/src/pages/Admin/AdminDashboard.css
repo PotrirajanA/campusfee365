@@ -252,6 +252,61 @@
   color: #0f172a;
 }
 
+/* Multi-select checkbox chips */
+.multi-select-block {
+  margin-bottom: 1rem;
+}
+
+.multi-select-label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 0.5rem;
+}
+
+.multi-select-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.check-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.86rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.check-chip input {
+  accent-color: #2563eb;
+  cursor: pointer;
+}
+
+.check-chip.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.check-chip.disabled {
+  opacity: 0.5;
+  background: #f1f5f9;
+  cursor: not-allowed;
+}
+
+.check-chip.disabled input {
+  cursor: not-allowed;
+}
+
 /* Table */
 .table-wrap {
   overflow-x: auto;

@@ -1,6 +1,14 @@
 import './ConfirmModal.css';
 
-function ConfirmModal({ isOpen, title, message, onConfirm, onCancel }) {
+function ConfirmModal({
+  isOpen,
+  title,
+  message,
+  confirmLabel = 'Delete',
+  confirmVariant = 'danger',
+  onConfirm,
+  onCancel,
+}) {
   if (!isOpen) return null;
 
   return (
@@ -12,8 +20,16 @@ function ConfirmModal({ isOpen, title, message, onConfirm, onCancel }) {
           <button type="button" className="modal-btn-cancel" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="modal-btn-confirm" onClick={onConfirm}>
-            Delete
+          <button
+            type="button"
+            className={
+              confirmVariant === 'primary'
+                ? 'admin-btn-primary'
+                : 'modal-btn-confirm'
+            }
+            onClick={onConfirm}
+          >
+            {confirmLabel}
           </button>
         </div>
       </div>
