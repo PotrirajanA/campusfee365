@@ -67,6 +67,8 @@ const studentSchema = new Schema(
       ref: 'BusType',
       default: null,
     },
+    createdBy: { type: String, default: 'SYSTEM' },
+    updatedBy: { type: String, default: 'SYSTEM' },
   },
   { timestamps: true }
 );

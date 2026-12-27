@@ -12,6 +12,7 @@ function Sidebar({
     { key: 'students', label: `Students (${studentCount})` },
     { key: 'staff', label: `Staff (${staffCount})` },
     { key: 'courses', label: `Courses (${courseCount})` },
+    { key: 'feeCategories', label: 'Fee Categories' },
   ];
 
   return (

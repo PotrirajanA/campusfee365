@@ -7,14 +7,6 @@ import ConfirmModal from '../../components/common/ConfirmModal';
 import { API_BASE_URL, getAuthHeaders } from '../../services/api';
 import '../Admin/AdminDashboard.css';
 
-const TABS = [
-  { key: 'summary', label: 'Fee Summary' },
-  { key: 'tuition', label: 'Tuition Fees' },
-  { key: 'exam', label: 'Exam Fees' },
-  { key: 'hostel', label: 'Hostel Fees' },
-  { key: 'bus', label: 'Bus Fees' },
-];
-
 function AccountsDashboard({ user, onLogout }) {
   const [activeTab, setActiveTab] = useState('summary');
   const [loading, setLoading] = useState(true);
@@ -22,15 +14,13 @@ function AccountsDashboard({ user, onLogout }) {
 
   const [departments, setDepartments] = useState([]);
   const [studyYears, setStudyYears] = useState([]);
-  const [tuitionFees, setTuitionFees] = useState([]);
-  const [examFees, setExamFees] = useState([]);
-  const [hostelFees, setHostelFees] = useState([]);
-  const [busFees, setBusFees] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [feesByCode, setFeesByCode] = useState({});
 
   const [toast, setToast] = useState({ message: '', type: 'success' });
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
-    endpoint: '',
+    code: '',
     id: null,
     label: '',
   });
@@ -42,43 +32,35 @@ function AccountsDashboard({ user, onLogout }) {
     setApiError('');
     try {
       const headers = getAuthHeaders();
-      const [deptRes, dropRes, tuitionRes, examRes, hostelRes, busRes] =
-        await Promise.all([
-          fetch(`${API_BASE_URL}/departments`, { headers }),
-          fetch(`${API_BASE_URL}/dropdowns`, { headers }),
-          fetch(`${API_BASE_URL}/fees/tuition`, { headers }),
-          fetch(`${API_BASE_URL}/fees/exam`, { headers }),
-          fetch(`${API_BASE_URL}/fees/hostel`, { headers }),
-          fetch(`${API_BASE_URL}/fees/bus`, { headers }),
-        ]);
+      const [deptRes, dropRes, catRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/departments`, { headers }),
+        fetch(`${API_BASE_URL}/dropdowns`, { headers }),
+        fetch(`${API_BASE_URL}/fees/categories`, { headers }),
+      ]);
 
-      if (
-        !deptRes.ok ||
-        !dropRes.ok ||
-        !tuitionRes.ok ||
-        !examRes.ok ||
-        !hostelRes.ok ||
-        !busRes.ok
-      ) {
+      if (!deptRes.ok || !dropRes.ok || !catRes.ok) {
         throw new Error('Failed to load fee data from server');
       }
 
-      const [deptData, dropData, tuitionData, examData, hostelData, busData] =
-        await Promise.all([
-          deptRes.json(),
-          dropRes.json(),
-          tuitionRes.json(),
-          examRes.json(),
-          hostelRes.json(),
-          busRes.json(),
-        ]);
+      const [deptData, dropData, catData] = await Promise.all([
+        deptRes.json(),
+        dropRes.json(),
+        catRes.json(),
+      ]);
+
+      const catList = Array.isArray(catData) ? catData : [];
+      const feeEntries = await Promise.all(
+        catList.map(async (cat) => {
+          const res = await fetch(`${API_BASE_URL}/fees/structures/${cat.code}`, { headers });
+          const data = res.ok ? await res.json() : [];
+          return [cat.code, Array.isArray(data) ? data : []];
+        })
+      );
 
       setDepartments(Array.isArray(deptData) ? deptData : []);
       setStudyYears(dropData?.studyYear || []);
-      setTuitionFees(Array.isArray(tuitionData) ? tuitionData : []);
-      setExamFees(Array.isArray(examData) ? examData : []);
-      setHostelFees(Array.isArray(hostelData) ? hostelData : []);
-      setBusFees(Array.isArray(busData) ? busData : []);
+      setCategories(catList);
+      setFeesByCode(Object.fromEntries(feeEntries));
     } catch (error) {
       setApiError(
         `Database/Server connection failed (${error.message}). Make sure backend & MongoDB are running.`
@@ -92,7 +74,7 @@ function AccountsDashboard({ user, onLogout }) {
     fetchAllData();
   }, [fetchAllData]);
 
-  const createBulkSaveHandler = (endpoint, setter, label) => async (payload) => {
+  const handleBulkSave = (cat) => async (payload) => {
     setApiError('');
     if (!payload.departments?.length) {
       const msg = 'Please select at least one department';
@@ -108,21 +90,22 @@ function AccountsDashboard({ user, onLogout }) {
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/fees/${endpoint}/bulk`, {
+      const response = await fetch(`${API_BASE_URL}/fees/structures/${cat.code}/bulk`, {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || `Failed to add ${label}`);
-      }
+      if (!response.ok) throw new Error(data.message || `Failed to add ${cat.name}`);
 
-      setter((prev) => [...data.created, ...prev]);
+      setFeesByCode((prev) => ({
+        ...prev,
+        [cat.code]: [...data.created, ...(prev[cat.code] || [])],
+      }));
       const msg =
         data.skipped > 0
-          ? `${data.created.length} ${label} added (${data.skipped} already set skipped)`
-          : `${data.created.length} ${label} added successfully`;
+          ? `${data.created.length} ${cat.name} added (${data.skipped} already set skipped)`
+          : `${data.created.length} ${cat.name} added successfully`;
       showToast(msg);
       return true;
     } catch (error) {
@@ -132,20 +115,24 @@ function AccountsDashboard({ user, onLogout }) {
     }
   };
 
-  const createUpdateHandler = (endpoint, setter, label) => async (id, payload) => {
+  const handleUpdate = (cat) => async (id, payload) => {
     setApiError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/fees/${endpoint}/${id}`, {
+      const response = await fetch(`${API_BASE_URL}/fees/structures/${id}`, {
         method: 'PUT',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || `Failed to update ${label}`);
-      }
-      setter((prev) => prev.map((item) => (item._id === data._id ? data : item)));
-      showToast(`${label} updated successfully`);
+      if (!response.ok) throw new Error(data.message || `Failed to update ${cat.name}`);
+
+      setFeesByCode((prev) => ({
+        ...prev,
+        [cat.code]: (prev[cat.code] || []).map((item) =>
+          item._id === data._id ? data : item
+        ),
+      }));
+      showToast(`${cat.name} updated successfully`);
       return true;
     } catch (error) {
       setApiError(error.message);
@@ -154,14 +141,14 @@ function AccountsDashboard({ user, onLogout }) {
     }
   };
 
-  const createSaveHandler = (endpoint, setter, label) => async (payload, editingId) => {
+  const handleCommonSave = (cat) => async (payload, editingId) => {
     setApiError('');
     try {
       const isEdit = editingId !== null;
       const response = await fetch(
         isEdit
-          ? `${API_BASE_URL}/fees/${endpoint}/${editingId}`
-          : `${API_BASE_URL}/fees/${endpoint}`,
+          ? `${API_BASE_URL}/fees/structures/${editingId}`
+          : `${API_BASE_URL}/fees/structures/${cat.code}`,
         {
           method: isEdit ? 'PUT' : 'POST',
           headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -169,17 +156,15 @@ function AccountsDashboard({ user, onLogout }) {
         }
       );
       const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || `Failed to save ${label}`);
-      }
+      if (!response.ok) throw new Error(data.message || `Failed to save ${cat.name}`);
 
-      if (isEdit) {
-        setter((prev) => prev.map((item) => (item._id === data._id ? data : item)));
-        showToast(`${label} updated successfully`);
-      } else {
-        setter((prev) => [data, ...prev]);
-        showToast(`${label} added successfully`);
-      }
+      setFeesByCode((prev) => ({
+        ...prev,
+        [cat.code]: isEdit
+          ? (prev[cat.code] || []).map((item) => (item._id === data._id ? data : item))
+          : [data, ...(prev[cat.code] || [])],
+      }));
+      showToast(`${cat.name} ${isEdit ? 'updated' : 'added'} successfully`);
       return true;
     } catch (error) {
       setApiError(error.message);
@@ -188,17 +173,17 @@ function AccountsDashboard({ user, onLogout }) {
     }
   };
 
-  const askDelete = (endpoint, id, label) => {
-    setConfirmState({ isOpen: true, endpoint, id, label });
+  const askDelete = (code, id, label) => {
+    setConfirmState({ isOpen: true, code, id, label });
   };
 
   const handleConfirmDelete = async () => {
-    const { endpoint, id } = confirmState;
-    setConfirmState({ isOpen: false, endpoint: '', id: null, label: '' });
+    const { code, id } = confirmState;
+    setConfirmState({ isOpen: false, code: '', id: null, label: '' });
     setApiError('');
 
     try {
-      const response = await fetch(`${API_BASE_URL}/fees/${endpoint}/${id}`, {
+      const response = await fetch(`${API_BASE_URL}/fees/structures/${id}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
@@ -207,13 +192,10 @@ function AccountsDashboard({ user, onLogout }) {
         throw new Error(data.message || 'Failed to delete fee record');
       }
 
-      const setterMap = {
-        tuition: setTuitionFees,
-        exam: setExamFees,
-        hostel: setHostelFees,
-        bus: setBusFees,
-      };
-      setterMap[endpoint]((prev) => prev.filter((item) => item._id !== id));
+      setFeesByCode((prev) => ({
+        ...prev,
+        [code]: (prev[code] || []).filter((item) => item._id !== id),
+      }));
       showToast('Fee record deleted successfully');
     } catch (error) {
       setApiError(error.message);
@@ -221,7 +203,8 @@ function AccountsDashboard({ user, onLogout }) {
     }
   };
 
-  const currentTabLabel = TABS.find((t) => t.key === activeTab)?.label || 'Fees';
+  const activeCategory = categories.find((c) => c.code === activeTab) || null;
+  const currentTabLabel = activeTab === 'summary' ? 'Fee Summary' : activeCategory?.name || 'Fees';
 
   return (
     <div className="admin-layout">
@@ -250,18 +233,31 @@ function AccountsDashboard({ user, onLogout }) {
         <div className="page-header-inner">
           <h1 className="page-heading">Accounts &amp; Fee Settings</h1>
           <p className="page-subheading">
-            Manage fee summaries, tuition, exam, hostel, and bus fee structures.
+            Manage fee summaries and all dynamic fee categories from the database.
           </p>
 
           <nav className="underline-tabs">
-            {TABS.map((tab) => (
+            <button
+              type="button"
+              className={`underline-tab-btn ${activeTab === 'summary' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('summary');
+                setApiError('');
+              }}
+            >
+              Fee Summary
+            </button>
+            {categories.map((cat) => (
               <button
-                key={tab.key}
+                key={cat._id}
                 type="button"
-                className={`underline-tab-btn ${activeTab === tab.key ? 'active' : ''}`}
-                onClick={() => setActiveTab(tab.key)}
+                className={`underline-tab-btn ${activeTab === cat.code ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveTab(cat.code);
+                  setApiError('');
+                }}
               >
-                {tab.label}
+                {cat.name}
               </button>
             ))}
           </nav>
@@ -292,60 +288,37 @@ function AccountsDashboard({ user, onLogout }) {
 
         {loading ? (
           <div className="admin-card empty-state">Loading data from database...</div>
-        ) : (
-          <>
-            {activeTab === 'summary' && (
-              <FeeSummaryCards departments={departments} studyYears={studyYears} />
-            )}
-            {activeTab === 'tuition' && (
-              <DeptYearFeeSection
-                title="Tuition Fee"
-                fees={tuitionFees}
-                departments={departments}
-                studyYears={studyYears}
-                onBulkSave={createBulkSaveHandler('tuition', setTuitionFees, 'Tuition Fee')}
-                onUpdate={createUpdateHandler('tuition', setTuitionFees, 'Tuition Fee')}
-                onDelete={(fee) =>
-                  askDelete('tuition', fee._id, `Tuition Fee for ${fee.department} - ${fee.year}`)
-                }
-              />
-            )}
-
-            {activeTab === 'exam' && (
-              <DeptYearFeeSection
-                title="Exam Fee"
-                fees={examFees}
-                departments={departments}
-                studyYears={studyYears}
-                onBulkSave={createBulkSaveHandler('exam', setExamFees, 'Exam Fee')}
-                onUpdate={createUpdateHandler('exam', setExamFees, 'Exam Fee')}
-                onDelete={(fee) =>
-                  askDelete('exam', fee._id, `Exam Fee for ${fee.department} - ${fee.year}`)
-                }
-              />
-            )}
-
-            {activeTab === 'hostel' && (
-              <CommonFeeSection
-                title="Hostel Fee"
-                defaultDescription="Common Hostel Fee"
-                fees={hostelFees}
-                onSave={createSaveHandler('hostel', setHostelFees, 'Hostel Fee')}
-                onDelete={(fee) => askDelete('hostel', fee._id, fee.description)}
-              />
-            )}
-
-            {activeTab === 'bus' && (
-              <CommonFeeSection
-                title="Bus Fee"
-                defaultDescription="Common College Bus Fee"
-                fees={busFees}
-                onSave={createSaveHandler('bus', setBusFees, 'Bus Fee')}
-                onDelete={(fee) => askDelete('bus', fee._id, fee.description)}
-              />
-            )}
-          </>
-        )}
+        ) : activeTab === 'summary' ? (
+          <FeeSummaryCards departments={departments} studyYears={studyYears} />
+        ) : activeCategory ? (
+          activeCategory.scope === 'dept_year' ? (
+            <DeptYearFeeSection
+              key={activeCategory.code}
+              title={activeCategory.name}
+              fees={feesByCode[activeCategory.code] || []}
+              departments={departments}
+              studyYears={studyYears}
+              onBulkSave={handleBulkSave(activeCategory)}
+              onUpdate={handleUpdate(activeCategory)}
+              onDelete={(fee) =>
+                askDelete(
+                  activeCategory.code,
+                  fee._id,
+                  `${activeCategory.name} for ${fee.department} - ${fee.year}`
+                )
+              }
+            />
+          ) : (
+            <CommonFeeSection
+              key={activeCategory.code}
+              title={activeCategory.name}
+              defaultDescription={`Common ${activeCategory.name}`}
+              fees={feesByCode[activeCategory.code] || []}
+              onSave={handleCommonSave(activeCategory)}
+              onDelete={(fee) => askDelete(activeCategory.code, fee._id, fee.description)}
+            />
+          )
+        ) : null}
       </main>
 
       <Toast
@@ -359,7 +332,7 @@ function AccountsDashboard({ user, onLogout }) {
         title="Confirm Delete"
         message={`Are you sure you want to delete ${confirmState.label}? This action cannot be undone.`}
         onConfirm={handleConfirmDelete}
-        onCancel={() => setConfirmState({ isOpen: false, endpoint: '', id: null, label: '' })}
+        onCancel={() => setConfirmState({ isOpen: false, code: '', id: null, label: '' })}
       />
     </div>
   );

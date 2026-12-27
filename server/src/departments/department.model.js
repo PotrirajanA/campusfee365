@@ -21,6 +21,8 @@ const departmentSchema = new mongoose.Schema(
       min: 1,
       max: 6,
     },
+    createdBy: { type: String, default: 'SYSTEM' },
+    updatedBy: { type: String, default: 'SYSTEM' },
   },
   { timestamps: true }
 );

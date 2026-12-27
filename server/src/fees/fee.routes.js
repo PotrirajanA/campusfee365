@@ -1,8 +1,6 @@
 import { Router } from 'express';
-import TuitionFee from './tuitionFee.model.js';
-import ExamFee from './examFee.model.js';
-import HostelFee from './hostelFee.model.js';
-import BusFee from './busFee.model.js';
+import FeeCategory from './feeCategory.model.js';
+import FeeStructure from './feeStructure.model.js';
 import StudentFee from './studentFee.model.js';
 import FeeSummary from './feeSummary.model.js';
 import Payment from './payment.model.js';
@@ -14,6 +12,7 @@ import StudyYear from '../dropdowns/studyYear.model.js';
 const router = Router();
 
 const DEPT_YEAR_POPULATE = [
+  { path: 'category', select: 'code name scope' },
   { path: 'department', select: 'code name' },
   { path: 'year', select: 'label value' },
 ];
@@ -21,67 +20,115 @@ const DEPT_YEAR_POPULATE = [
 function formatDeptYearFee(doc) {
   return {
     _id: doc._id,
+    category: doc.category?.code || '',
+    categoryName: doc.category?.name || '',
     department: doc.department?.code || '',
     departmentName: doc.department?.name || '',
     departmentId: doc.department?._id || null,
     year: doc.year?.value || '',
     yearId: doc.year?._id || null,
     amount: doc.amount,
+    description: doc.description || '',
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
 }
 
-function registerDeptYearRoutes(pathPrefix, Model, label) {
+async function findCategory(code) {
+  const normalized = String(code).trim().toUpperCase();
+  return FeeCategory.findOne({ code: normalized });
+}
+
+// GET /api/fees/categories - dynamic master list of fee categories from DB
+router.get('/categories', async (_req, res) => {
+  try {
+    const categories = await FeeCategory.find().sort({ sortOrder: 1, name: 1 });
+    res.json(categories);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to fetch fee categories', error: error.message });
+  }
+});
+
+function toTitleCase(str) {
+  return String(str || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+// POST /api/fees/categories - add a new fee category in DB
+router.post('/categories', async (req, res) => {
+  try {
+    const { code, name, scope, sortOrder } = req.body;
+    if (!code || !name || !scope) {
+      return res.status(400).json({ message: 'code, name, and scope are required' });
+    }
+    const created = await FeeCategory.create({
+      code: String(code).trim().toUpperCase(),
+      name: toTitleCase(name),
+      scope,
+      sortOrder: Number(sortOrder) || 0,
+      createdBy: req.user?.userId || 'SYSTEM',
+      updatedBy: req.user?.userId || 'SYSTEM',
+    });
+    res.status(201).json(created);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// PUT /api/fees/categories/:id - update a fee category
+router.put('/categories/:id', async (req, res) => {
+  try {
+    const { name, scope, sortOrder } = req.body;
+    if (!name || !scope) {
+      return res.status(400).json({ message: 'name and scope are required' });
+    }
+    const updated = await FeeCategory.findByIdAndUpdate(
+      req.params.id,
+      {
+        name: toTitleCase(name),
+        scope,
+        sortOrder: Number(sortOrder) || 0,
+        updatedBy: req.user?.userId || 'SYSTEM',
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updated) {
+      return res.status(404).json({ message: 'Fee category not found' });
+    }
+    res.json(updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+// DELETE /api/fees/categories/:id - delete a fee category
+router.delete('/categories/:id', async (req, res) => {
+  try {
+    const deleted = await FeeCategory.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Fee category not found' });
+    }
+    await FeeStructure.deleteMany({ category: deleted._id });
+    res.json({ message: 'Fee category deleted', id: req.params.id });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+function registerDeptYearRoutes(pathPrefix, categoryCode, label) {
   // GET /api/fees/tuition | /api/fees/exam
   router.get(`/${pathPrefix}`, async (_req, res) => {
     try {
-      const docs = await Model.find()
+      const cat = await findCategory(categoryCode);
+      if (!cat) return res.json([]);
+      const docs = await FeeStructure.find({ category: cat._id })
         .populate(DEPT_YEAR_POPULATE)
         .sort({ createdAt: -1 });
       res.json(docs.map(formatDeptYearFee));
     } catch (error) {
       res.status(500).json({ message: `Failed to fetch ${label}`, error: error.message });
-    }
-  });
-
-  // POST /api/fees/tuition | /api/fees/exam
-  router.post(`/${pathPrefix}`, async (req, res) => {
-    try {
-      const { department, year, amount } = req.body;
-      if (!department || !year || amount === undefined || amount === '') {
-        return res.status(400).json({ message: 'Department, year, and amount are required' });
-      }
-      const numericAmount = Number(amount);
-      if (Number.isNaN(numericAmount) || numericAmount < 0) {
-        return res.status(400).json({ message: 'Amount must be a valid positive number' });
-      }
-
-      const [deptDoc, yearDoc] = await Promise.all([
-        Department.findOne({ code: String(department).trim().toUpperCase() }),
-        StudyYear.findOne({ value: String(year).trim() }),
-      ]);
-
-      if (!deptDoc) return res.status(400).json({ message: 'Invalid department' });
-      if (!yearDoc) return res.status(400).json({ message: 'Invalid study year' });
-
-      const existing = await Model.findOne({ department: deptDoc._id, year: yearDoc._id });
-      if (existing) {
-        return res
-          .status(409)
-          .json({ message: `${label} already assigned for ${deptDoc.code} - ${yearDoc.value}` });
-      }
-
-      const created = await Model.create({
-        department: deptDoc._id,
-        year: yearDoc._id,
-        amount: numericAmount,
-      });
-
-      const populated = await Model.findById(created._id).populate(DEPT_YEAR_POPULATE);
-      res.status(201).json(formatDeptYearFee(populated));
-    } catch (error) {
-      res.status(400).json({ message: error.message });
     }
   });
 
@@ -100,6 +147,9 @@ function registerDeptYearRoutes(pathPrefix, Model, label) {
         return res.status(400).json({ message: 'Amount must be a valid positive number' });
       }
 
+      const cat = await findCategory(categoryCode);
+      if (!cat) return res.status(404).json({ message: `${label} category not found in DB` });
+
       const [deptDocs, yearDocs] = await Promise.all([
         Department.find({ code: { $in: departments.map((c) => String(c).trim().toUpperCase()) } }),
         StudyYear.find({ value: { $in: years.map((y) => String(y).trim()) } }),
@@ -110,17 +160,23 @@ function registerDeptYearRoutes(pathPrefix, Model, label) {
 
       for (const deptDoc of deptDocs) {
         for (const yearDoc of yearDocs) {
-          const exists = await Model.exists({ department: deptDoc._id, year: yearDoc._id });
+          const exists = await FeeStructure.exists({
+            category: cat._id,
+            department: deptDoc._id,
+            year: yearDoc._id,
+          });
           if (exists) {
             skipped += 1;
             continue;
           }
-          const created = await Model.create({
+          const created = await FeeStructure.create({
+            category: cat._id,
             department: deptDoc._id,
             year: yearDoc._id,
             amount: numericAmount,
+            description: label,
           });
-          const populated = await Model.findById(created._id).populate(DEPT_YEAR_POPULATE);
+          const populated = await FeeStructure.findById(created._id).populate(DEPT_YEAR_POPULATE);
           createdDocs.push(formatDeptYearFee(populated));
         }
       }
@@ -131,10 +187,7 @@ function registerDeptYearRoutes(pathPrefix, Model, label) {
           .json({ message: `Selected department/year combinations already have ${label} assigned` });
       }
 
-      res.status(201).json({
-        created: createdDocs,
-        skipped,
-      });
+      res.status(201).json({ created: createdDocs, skipped });
     } catch (error) {
       res.status(400).json({ message: error.message });
     }
@@ -149,7 +202,7 @@ function registerDeptYearRoutes(pathPrefix, Model, label) {
         return res.status(400).json({ message: 'Amount must be a valid positive number' });
       }
 
-      const updated = await Model.findByIdAndUpdate(
+      const updated = await FeeStructure.findByIdAndUpdate(
         req.params.id,
         { amount: numericAmount },
         { new: true, runValidators: true }
@@ -168,7 +221,7 @@ function registerDeptYearRoutes(pathPrefix, Model, label) {
   // DELETE /api/fees/tuition/:id | /api/fees/exam/:id
   router.delete(`/${pathPrefix}/:id`, async (req, res) => {
     try {
-      const deleted = await Model.findByIdAndDelete(req.params.id);
+      const deleted = await FeeStructure.findByIdAndDelete(req.params.id);
       if (!deleted) {
         return res.status(404).json({ message: `${label} record not found` });
       }
@@ -179,11 +232,15 @@ function registerDeptYearRoutes(pathPrefix, Model, label) {
   });
 }
 
-function registerCommonFeeRoutes(pathPrefix, Model, label, defaultDescription) {
+function registerCommonFeeRoutes(pathPrefix, categoryCode, label, defaultDescription) {
   // GET /api/fees/hostel | /api/fees/bus
   router.get(`/${pathPrefix}`, async (_req, res) => {
     try {
-      const docs = await Model.find().sort({ createdAt: -1 });
+      const cat = await findCategory(categoryCode);
+      if (!cat) return res.json([]);
+      const docs = await FeeStructure.find({ category: cat._id, department: null, year: null }).sort({
+        createdAt: -1,
+      });
       res.json(docs);
     } catch (error) {
       res.status(500).json({ message: `Failed to fetch ${label}`, error: error.message });
@@ -199,14 +256,24 @@ function registerCommonFeeRoutes(pathPrefix, Model, label, defaultDescription) {
         return res.status(400).json({ message: 'Amount must be a valid positive number' });
       }
 
-      const existingCount = await Model.countDocuments();
+      const cat = await findCategory(categoryCode);
+      if (!cat) return res.status(404).json({ message: `${label} category not found in DB` });
+
+      const existingCount = await FeeStructure.countDocuments({
+        category: cat._id,
+        department: null,
+        year: null,
+      });
       if (existingCount > 0) {
         return res
           .status(409)
           .json({ message: `${label} is already set. Please edit the existing record.` });
       }
 
-      const created = await Model.create({
+      const created = await FeeStructure.create({
+        category: cat._id,
+        department: null,
+        year: null,
         amount: numericAmount,
         description: (description || defaultDescription).trim(),
       });
@@ -226,7 +293,7 @@ function registerCommonFeeRoutes(pathPrefix, Model, label, defaultDescription) {
         return res.status(400).json({ message: 'Amount must be a valid positive number' });
       }
 
-      const updated = await Model.findByIdAndUpdate(
+      const updated = await FeeStructure.findByIdAndUpdate(
         req.params.id,
         {
           amount: numericAmount,
@@ -248,7 +315,7 @@ function registerCommonFeeRoutes(pathPrefix, Model, label, defaultDescription) {
   // DELETE /api/fees/hostel/:id | /api/fees/bus/:id
   router.delete(`/${pathPrefix}/:id`, async (req, res) => {
     try {
-      const deleted = await Model.findByIdAndDelete(req.params.id);
+      const deleted = await FeeStructure.findByIdAndDelete(req.params.id);
       if (!deleted) {
         return res.status(404).json({ message: `${label} record not found` });
       }
@@ -259,10 +326,153 @@ function registerCommonFeeRoutes(pathPrefix, Model, label, defaultDescription) {
   });
 }
 
-registerDeptYearRoutes('tuition', TuitionFee, 'Tuition Fee');
-registerDeptYearRoutes('exam', ExamFee, 'Exam Fee');
-registerCommonFeeRoutes('hostel', HostelFee, 'Hostel Fee', 'Common Hostel Fee');
-registerCommonFeeRoutes('bus', BusFee, 'Bus Fee', 'Common College Bus Fee');
+registerDeptYearRoutes('tuition', 'TUITION', 'Tuition Fee');
+registerDeptYearRoutes('exam', 'EXAM', 'Exam Fee');
+registerCommonFeeRoutes('hostel', 'HOSTEL', 'Hostel Fee', 'Common Hostel Fee');
+registerCommonFeeRoutes('bus', 'BUS', 'Bus Fee', 'Common College Bus Fee');
+
+// Generic dynamic routes for ANY fee category in fee_categories (e.g. BOOK, LAB, LIBRARY)
+router.get('/structures/:code', async (req, res) => {
+  try {
+    const cat = await findCategory(req.params.code);
+    if (!cat) return res.json([]);
+    const docs = await FeeStructure.find({ category: cat._id })
+      .populate(DEPT_YEAR_POPULATE)
+      .sort({ createdAt: -1 });
+    res.json(cat.scope === 'dept_year' ? docs.map(formatDeptYearFee) : docs);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to fetch fee structures', error: error.message });
+  }
+});
+
+router.post('/structures/:code/bulk', async (req, res) => {
+  try {
+    const { departments, years, amount } = req.body;
+    if (!Array.isArray(departments) || departments.length === 0) {
+      return res.status(400).json({ message: 'Select at least one department' });
+    }
+    if (!Array.isArray(years) || years.length === 0) {
+      return res.status(400).json({ message: 'Select at least one year' });
+    }
+    const numericAmount = Number(amount);
+    if (amount === undefined || amount === '' || Number.isNaN(numericAmount) || numericAmount < 0) {
+      return res.status(400).json({ message: 'Amount must be a valid positive number' });
+    }
+
+    const cat = await findCategory(req.params.code);
+    if (!cat) return res.status(404).json({ message: 'Fee category not found in DB' });
+
+    const [deptDocs, yearDocs] = await Promise.all([
+      Department.find({ code: { $in: departments.map((c) => String(c).trim().toUpperCase()) } }),
+      StudyYear.find({ value: { $in: years.map((y) => String(y).trim()) } }),
+    ]);
+
+    const createdDocs = [];
+    let skipped = 0;
+
+    for (const deptDoc of deptDocs) {
+      for (const yearDoc of yearDocs) {
+        const exists = await FeeStructure.exists({
+          category: cat._id,
+          department: deptDoc._id,
+          year: yearDoc._id,
+        });
+        if (exists) {
+          skipped += 1;
+          continue;
+        }
+        const created = await FeeStructure.create({
+          category: cat._id,
+          department: deptDoc._id,
+          year: yearDoc._id,
+          amount: numericAmount,
+          description: cat.name,
+        });
+        const populated = await FeeStructure.findById(created._id).populate(DEPT_YEAR_POPULATE);
+        createdDocs.push(formatDeptYearFee(populated));
+      }
+    }
+
+    if (createdDocs.length === 0) {
+      return res.status(409).json({
+        message: `Selected department/year combinations already have ${cat.name} assigned`,
+      });
+    }
+
+    res.status(201).json({ created: createdDocs, skipped });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.post('/structures/:code', async (req, res) => {
+  try {
+    const { amount, description } = req.body;
+    const numericAmount = Number(amount);
+    if (amount === undefined || amount === '' || Number.isNaN(numericAmount) || numericAmount < 0) {
+      return res.status(400).json({ message: 'Amount must be a valid positive number' });
+    }
+    const cat = await findCategory(req.params.code);
+    if (!cat) return res.status(404).json({ message: 'Fee category not found in DB' });
+
+    const existingCount = await FeeStructure.countDocuments({
+      category: cat._id,
+      department: null,
+      year: null,
+    });
+    if (existingCount > 0) {
+      return res
+        .status(409)
+        .json({ message: `${cat.name} is already set. Please edit the existing record.` });
+    }
+
+    const created = await FeeStructure.create({
+      category: cat._id,
+      department: null,
+      year: null,
+      amount: numericAmount,
+      description: (description || `Common ${cat.name}`).trim(),
+    });
+    res.status(201).json(created);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.put('/structures/:id', async (req, res) => {
+  try {
+    const { amount, description } = req.body;
+    const numericAmount = Number(amount);
+    if (amount === undefined || amount === '' || Number.isNaN(numericAmount) || numericAmount < 0) {
+      return res.status(400).json({ message: 'Amount must be a valid positive number' });
+    }
+    const update = {
+      amount: numericAmount,
+      updatedBy: req.user?.userId || 'SYSTEM',
+    };
+    if (description !== undefined) update.description = String(description).trim();
+
+    const updated = await FeeStructure.findByIdAndUpdate(req.params.id, update, {
+      new: true,
+      runValidators: true,
+    }).populate(DEPT_YEAR_POPULATE);
+
+    if (!updated) return res.status(404).json({ message: 'Fee record not found' });
+    res.json(updated.department ? formatDeptYearFee(updated) : updated);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.delete('/structures/:id', async (req, res) => {
+  try {
+    const deleted = await FeeStructure.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ message: 'Fee record not found' });
+    res.json({ message: 'Fee record deleted', id: req.params.id });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
 
 // GET /api/fees/summary?department=MCA&year=1st%20Year - read from fee_summaries collection
 router.get('/summary', async (req, res) => {
@@ -278,7 +488,6 @@ router.get('/summary', async (req, res) => {
       pendingCount: 0,
     };
 
-    // Ensure fee_summaries table is populated & fresh
     await refreshFeeSummaries();
 
     let key = 'overall';
@@ -396,7 +605,7 @@ router.get('/category-summary', async (req, res) => {
   }
 });
 
-// GET /api/fees/student/:studentId - sync & return applicable fees for a student
+// GET /api/fees/student/:studentId - sync & return applicable fees (including dynamic categories)
 router.get('/student/:studentId', async (req, res) => {
   try {
     const synced = await syncStudentFee(req.params.studentId);
@@ -406,6 +615,31 @@ router.get('/student/:studentId', async (req, res) => {
     const populated = await StudentFee.findById(synced._id)
       .populate('department', 'code name')
       .populate('year', 'label value');
+
+    // Also load any extra dynamic categories (e.g. BOOK, LAB, LIBRARY) from fee_categories
+    const extraCats = await FeeCategory.find({
+      code: { $nin: ['TUITION', 'EXAM', 'HOSTEL', 'BUS'] },
+    }).sort({ sortOrder: 1, name: 1 });
+
+    const extraFees = [];
+    let extraTotal = 0;
+    for (const cat of extraCats) {
+      const query =
+        cat.scope === 'dept_year'
+          ? { category: cat._id, department: populated.department?._id, year: populated.year?._id }
+          : { category: cat._id, department: null, year: null };
+      const fsDoc = await FeeStructure.findOne(query);
+      if (fsDoc && Number(fsDoc.amount) > 0) {
+        extraFees.push({
+          key: `cat_${cat.code.toLowerCase()}`,
+          code: cat.code,
+          label: cat.name,
+          amount: Number(fsDoc.amount),
+        });
+        extraTotal += Number(fsDoc.amount);
+      }
+    }
+
     res.json({
       _id: populated._id,
       student: populated.student,
@@ -415,7 +649,8 @@ router.get('/student/:studentId', async (req, res) => {
       examFee: populated.examFee,
       hostelFee: populated.hostelFee,
       busFee: populated.busFee,
-      totalFee: populated.totalFee,
+      extraFees,
+      totalFee: Number(populated.totalFee || 0) + extraTotal,
       paidAmount: populated.paidAmount || 0,
       paidItems: populated.paidItems || {},
       paymentStatus: populated.paymentStatus || 'Pending',
@@ -445,7 +680,6 @@ router.post('/student/:studentId/pay', async (req, res) => {
       return res.status(400).json({ message: 'All fees are already paid' });
     }
 
-    // Build per-item pending balances in priority order
     const itemPending = {};
     let rem = alreadyPaid;
     for (const key of validOrder) {
@@ -483,7 +717,6 @@ router.post('/student/:studentId/pay', async (req, res) => {
       });
     }
 
-    // Determine which fee items this payment covers (selected first, overflow to remaining)
     const allocationOrder =
       mode === 'category' && Array.isArray(items)
         ? [

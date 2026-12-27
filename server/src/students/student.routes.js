@@ -112,6 +112,8 @@ router.post('/', async (req, res) => {
       phone: String(phone).trim(),
       residenceType: residenceDoc._id,
       busType: busDoc ? busDoc._id : null,
+      createdBy: req.user?.userId || 'SYSTEM',
+      updatedBy: req.user?.userId || 'SYSTEM',
     });
 
     await syncStudentFee(created._id);
@@ -158,6 +160,7 @@ router.put('/:id', async (req, res) => {
         phone: String(phone).trim(),
         residenceType: residenceDoc._id,
         busType: busDoc ? busDoc._id : null,
+        updatedBy: req.user?.userId || 'SYSTEM',
       },
       { new: true, runValidators: true }
     ).populate(POPULATE_FIELDS);

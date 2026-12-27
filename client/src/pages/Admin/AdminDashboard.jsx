@@ -9,6 +9,8 @@ import StaffTable from '../../components/staff/StaffTable';
 import CourseForm from '../../components/courses/CourseForm';
 import CourseTable from '../../components/courses/CourseTable';
 import FeeSummaryCards from '../../components/fees/FeeSummaryCards';
+import FeeCategoryForm from '../../components/fees/FeeCategoryForm';
+import FeeCategoryTable from '../../components/fees/FeeCategoryTable';
 import Toast from '../../components/common/Toast';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { API_BASE_URL, getAuthHeaders } from '../../services/api';
@@ -103,6 +105,9 @@ function AdminDashboard({ user, onLogout }) {
   const [editingStaffId, setEditingStaffId] = useState(null);
   const [courseForm, setCourseForm] = useState({ name: '', code: '', durationYears: '' });
   const [editingCourseId, setEditingCourseId] = useState(null);
+  const [feeCategories, setFeeCategories] = useState([]);
+  const [feeCatForm, setFeeCatForm] = useState({ name: '', code: '', scope: '', sortOrder: '' });
+  const [editingFeeCatId, setEditingFeeCatId] = useState(null);
   const [toast, setToast] = useState({ message: '', type: 'success' });
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
@@ -126,22 +131,24 @@ function AdminDashboard({ user, onLogout }) {
     setApiError('');
     try {
       const headers = getAuthHeaders();
-      const [deptRes, dropRes, studentRes, staffRes] = await Promise.all([
+      const [deptRes, dropRes, studentRes, staffRes, feeCatRes] = await Promise.all([
         fetch(`${API_BASE_URL}/departments`, { headers }),
         fetch(`${API_BASE_URL}/dropdowns`, { headers }),
         fetch(`${API_BASE_URL}/students`, { headers }),
         fetch(`${API_BASE_URL}/staff`, { headers }),
+        fetch(`${API_BASE_URL}/fees/categories`, { headers }),
       ]);
 
-      if (!deptRes.ok || !dropRes.ok || !studentRes.ok || !staffRes.ok) {
+      if (!deptRes.ok || !dropRes.ok || !studentRes.ok || !staffRes.ok || !feeCatRes.ok) {
         throw new Error('Failed to load data from server');
       }
 
-      const [deptData, dropData, studentData, staffData] = await Promise.all([
+      const [deptData, dropData, studentData, staffData, feeCatData] = await Promise.all([
         deptRes.json(),
         dropRes.json(),
         studentRes.json(),
         staffRes.json(),
+        feeCatRes.json(),
       ]);
 
       setDepartments(Array.isArray(deptData) ? deptData : []);
@@ -154,6 +161,7 @@ function AdminDashboard({ user, onLogout }) {
       });
       setStudents(Array.isArray(studentData) ? studentData : []);
       setStaffList(Array.isArray(staffData) ? staffData : []);
+      setFeeCategories(Array.isArray(feeCatData) ? feeCatData : []);
     } catch (error) {
       setApiError(
         `Database/Server connection failed (${error.message}). Make sure backend & MongoDB are running.`
@@ -445,6 +453,71 @@ function AdminDashboard({ user, onLogout }) {
     });
   };
 
+  const handleSubmitFeeCat = async (event) => {
+    event.preventDefault();
+    setApiError('');
+    try {
+      const isEdit = editingFeeCatId !== null;
+      const response = await fetch(
+        isEdit
+          ? `${API_BASE_URL}/fees/categories/${editingFeeCatId}`
+          : `${API_BASE_URL}/fees/categories`,
+        {
+          method: isEdit ? 'PUT' : 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            name: feeCatForm.name.trim(),
+            code: feeCatForm.code.trim().toUpperCase(),
+            scope: feeCatForm.scope,
+            sortOrder: Number(feeCatForm.sortOrder) || 0,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to save fee category');
+      }
+      if (isEdit) {
+        setFeeCategories((prev) => prev.map((c) => (c._id === data._id ? data : c)));
+        setEditingFeeCatId(null);
+        showToast('Fee category updated successfully');
+      } else {
+        setFeeCategories((prev) => [...prev, data].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)));
+        showToast('Fee category added successfully');
+      }
+      setFeeCatForm({ name: '', code: '', scope: '', sortOrder: '' });
+    } catch (error) {
+      setApiError(error.message);
+      showToast(error.message, 'error');
+    }
+  };
+
+  const handleEditFeeCat = (cat) => {
+    setEditingFeeCatId(cat._id);
+    setFeeCatForm({
+      name: cat.name || '',
+      code: cat.code || '',
+      scope: cat.scope || '',
+      sortOrder: String(cat.sortOrder ?? ''),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelFeeCatEdit = () => {
+    setEditingFeeCatId(null);
+    setFeeCatForm({ name: '', code: '', scope: '', sortOrder: '' });
+  };
+
+  const handleDeleteFeeCat = (id) => {
+    const target = feeCategories.find((c) => c._id === id);
+    setConfirmState({
+      isOpen: true,
+      type: 'feeCategory',
+      id,
+      label: target ? `${target.code} — ${target.name}` : 'this fee category',
+    });
+  };
+
   const handleConfirmDelete = async () => {
     const { type, id } = confirmState;
     setConfirmState({ isOpen: false, type: '', id: null, label: '' });
@@ -455,6 +528,7 @@ function AdminDashboard({ user, onLogout }) {
         student: 'students',
         staff: 'staff',
         course: 'departments',
+        feeCategory: 'fees/categories',
       };
       const endpoint = endpointMap[type];
       const response = await fetch(`${API_BASE_URL}/${endpoint}/${id}`, {
@@ -474,6 +548,10 @@ function AdminDashboard({ user, onLogout }) {
         setStaffList((prev) => prev.filter((item) => item._id !== id));
         if (editingStaffId === id) handleCancelStaffEdit();
         showToast('Staff deleted successfully');
+      } else if (type === 'feeCategory') {
+        setFeeCategories((prev) => prev.filter((item) => item._id !== id));
+        if (editingFeeCatId === id) handleCancelFeeCatEdit();
+        showToast('Fee category deleted successfully');
       } else {
         setDepartments((prev) => prev.filter((item) => item._id !== id));
         if (editingCourseId === id) handleCancelCourseEdit();
@@ -536,6 +614,7 @@ function AdminDashboard({ user, onLogout }) {
     students: 'Manage Students',
     staff: 'Manage Staff',
     courses: 'Manage Courses',
+    feeCategories: 'Manage Fee Categories',
   }[activeTab];
 
   return (
@@ -660,6 +739,27 @@ function AdminDashboard({ user, onLogout }) {
                     courses={departments}
                     onEdit={handleEditCourse}
                     onDelete={handleDeleteCourse}
+                  />
+                </section>
+              </>
+            )}
+
+            {activeTab === 'feeCategories' && (
+              <>
+                <FeeCategoryForm
+                  form={feeCatForm}
+                  isEditing={editingFeeCatId !== null}
+                  onChange={(patch) => setFeeCatForm((prev) => ({ ...prev, ...patch }))}
+                  onSubmit={handleSubmitFeeCat}
+                  onCancel={handleCancelFeeCatEdit}
+                />
+
+                <section className="admin-card">
+                  <h3>Fee Category List ({feeCategories.length})</h3>
+                  <FeeCategoryTable
+                    categories={feeCategories}
+                    onEdit={handleEditFeeCat}
+                    onDelete={handleDeleteFeeCat}
                   />
                 </section>
               </>

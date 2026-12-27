@@ -1,8 +1,6 @@
 import Student from '../students/student.model.js';
-import TuitionFee from './tuitionFee.model.js';
-import ExamFee from './examFee.model.js';
-import HostelFee from './hostelFee.model.js';
-import BusFee from './busFee.model.js';
+import FeeCategory from './feeCategory.model.js';
+import FeeStructure from './feeStructure.model.js';
 import StudentFee from './studentFee.model.js';
 import Payment from './payment.model.js';
 import { refreshFeeSummaries } from './feeSummary.service.js';
@@ -17,11 +15,30 @@ export async function syncStudentFee(studentId) {
 
   if (!student) return null;
 
+  const categories = await FeeCategory.find();
+  const catByCode = Object.fromEntries(categories.map((c) => [c.code, c._id]));
+
   const [tuitionDoc, examDoc, hostelDoc, busDoc] = await Promise.all([
-    TuitionFee.findOne({ department: student.department?._id, year: student.year?._id }),
-    ExamFee.findOne({ department: student.department?._id, year: student.year?._id }),
-    HostelFee.findOne().sort({ createdAt: -1 }),
-    BusFee.findOne().sort({ createdAt: -1 }),
+    catByCode.TUITION
+      ? FeeStructure.findOne({
+          category: catByCode.TUITION,
+          department: student.department?._id,
+          year: student.year?._id,
+        })
+      : null,
+    catByCode.EXAM
+      ? FeeStructure.findOne({
+          category: catByCode.EXAM,
+          department: student.department?._id,
+          year: student.year?._id,
+        })
+      : null,
+    catByCode.HOSTEL
+      ? FeeStructure.findOne({ category: catByCode.HOSTEL, department: null, year: null })
+      : null,
+    catByCode.BUS
+      ? FeeStructure.findOne({ category: catByCode.BUS, department: null, year: null })
+      : null,
   ]);
 
   const residenceValue = student.residenceType?.value || '';
@@ -42,7 +59,7 @@ export async function syncStudentFee(studentId) {
     paidAmount += Number(pay.amount || 0);
   }
 
-  // Option A: Auto-allocate paidAmount across applicable fees in priority order
+  // Auto-allocate paidAmount across applicable fees in priority order
   const feeAmounts = { examFee, tuitionFee, hostelFee, busFee };
   const paidItems = {
     tuitionFee: false,

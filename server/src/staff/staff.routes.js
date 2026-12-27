@@ -93,6 +93,8 @@ router.post('/', async (req, res) => {
       joiningYear: joinYearDoc._id,
       email,
       phone: String(phone).trim(),
+      createdBy: req.user?.userId || 'SYSTEM',
+      updatedBy: req.user?.userId || 'SYSTEM',
     });
 
     const populated = await Staff.findById(created._id).populate(POPULATE_FIELDS);
@@ -122,6 +124,7 @@ router.put('/:id', async (req, res) => {
         name: name.trim().toUpperCase(),
         joiningYear: joinYearDoc._id,
         phone: String(phone).trim(),
+        updatedBy: req.user?.userId || 'SYSTEM',
       },
       { new: true, runValidators: true }
     ).populate(POPULATE_FIELDS);

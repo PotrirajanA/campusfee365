@@ -75,12 +75,25 @@ function StudentDashboard({ user, onLogout }) {
   const usesCollegeBus =
     user?.residenceType === 'Day Scholar' && user?.busType === 'College Bus';
 
+  const extraFeeRows = Array.isArray(fees?.extraFees) ? fees.extraFees : [];
+
   const feeRows = [
     { key: 'tuitionFee', label: 'Tuition Fee', amount: Number(fees?.tuitionFee || 0), show: true },
     { key: 'examFee', label: 'Exam Fee', amount: Number(fees?.examFee || 0), show: true },
     { key: 'hostelFee', label: 'Hostel Fee', amount: Number(fees?.hostelFee || 0), show: isHosteler },
     { key: 'busFee', label: 'Bus Fee', amount: Number(fees?.busFee || 0), show: usesCollegeBus },
+    ...extraFeeRows.map((item) => ({
+      key: item.key,
+      label: item.label,
+      amount: Number(item.amount || 0),
+      show: true,
+    })),
   ].filter((row) => row.show);
+
+  const dynamicPriorityOrder = [
+    ...PRIORITY_ORDER,
+    ...extraFeeRows.map((item) => item.key),
+  ];
 
   const totalFee = Number(fees?.totalFee || 0);
   const paidAmount = Number(fees?.paidAmount || 0);
@@ -92,7 +105,7 @@ function StudentDashboard({ user, onLogout }) {
   const itemPending = {};
   {
     let remaining = paidAmount;
-    for (const key of PRIORITY_ORDER) {
+    for (const key of dynamicPriorityOrder) {
       const row = feeRows.find((r) => r.key === key);
       if (!row || row.amount <= 0) {
         currentAllocation[key] = 0;

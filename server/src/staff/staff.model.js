@@ -52,6 +52,8 @@ const staffSchema = new Schema(
       trim: true,
       match: [/^[0-9]{10}$/, 'Mobile number must be exactly 10 digits'],
     },
+    createdBy: { type: String, default: 'SYSTEM' },
+    updatedBy: { type: String, default: 'SYSTEM' },
   },
   { timestamps: true }
 );

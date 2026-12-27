@@ -30,6 +30,8 @@ router.post('/', async (req, res) => {
       name: name.trim(),
       code: code.trim().toUpperCase(),
       durationYears: numericDuration,
+      createdBy: req.user?.userId || 'SYSTEM',
+      updatedBy: req.user?.userId || 'SYSTEM',
     });
     res.status(201).json(department);
   } catch (error) {
@@ -52,7 +54,11 @@ router.put('/:id', async (req, res) => {
     }
     const updated = await Department.findByIdAndUpdate(
       req.params.id,
-      { name: name.trim(), durationYears: numericDuration },
+      {
+        name: name.trim(),
+        durationYears: numericDuration,
+        updatedBy: req.user?.userId || 'SYSTEM',
+      },
       { new: true, runValidators: true }
     );
     if (!updated) {
